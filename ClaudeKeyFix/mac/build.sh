@@ -9,7 +9,17 @@ command -v swiftc >/dev/null || { echo "需要 Xcode 命令列工具:xcode-selec
 ID="local.claudekeyfix"
 APP="build/ClaudeKeyFix.app"
 rm -rf build
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Library/LaunchAgents"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Library/LaunchAgents"
+
+# 圖示:由 AppIcon.png(1024×1024)產生各尺寸的 icns
+ICONSET="build/AppIcon.iconset"
+mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+  sips -z $s $s AppIcon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s * 2)) $((s * 2)) AppIcon.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$ICONSET"
 
 # Apple 晶片和 Intel 都能跑
 for arch in arm64 x86_64; do
@@ -26,6 +36,7 @@ cat > "$APP/Contents/Info.plist" <<PL
   <key>CFBundleIdentifier</key><string>$ID</string>
   <key>CFBundleName</key><string>ClaudeKeyFix</string>
   <key>CFBundleExecutable</key><string>ClaudeKeyFix</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>

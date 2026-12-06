@@ -60,6 +60,8 @@ internal static unsafe class MainWindow
                 hInstance = inst,
                 hCursor = LoadCursorW(IntPtr.Zero, 32512 /* IDC_ARROW */),
                 lpszClassName = cls,
+                hIcon = AppIcon(large: true),
+                hIconSm = AppIcon(large: false),
             };
             RegisterClassExW(&wc);
         }
@@ -77,6 +79,13 @@ internal static unsafe class MainWindow
         LoadTheme();
         Resize(GetDpiForWindow(_hwnd), null);
         if (show) Show();
+    }
+
+    /// <summary>exe 裡的圖示(.NET 把 ApplicationIcon 放在資源 32512),依 DPI 取合適尺寸</summary>
+    private static IntPtr AppIcon(bool large)
+    {
+        LoadIconMetric(GetModuleHandle(null), 32512, large ? 1 : 0, out IntPtr icon);
+        return icon;
     }
 
     public static void Show()
