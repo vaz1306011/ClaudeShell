@@ -1,4 +1,4 @@
-# 在開始選單建立「Claude (ClaudeShell)」捷徑,點了就以注入模式啟動 Claude
+﻿# 在開始選單建立「Claude (ClaudeShell)」捷徑,點了就以注入模式啟動 Claude
 $root = Split-Path -Parent $PSScriptRoot
 $node = (Get-Command node -ErrorAction Stop).Source
 $launcher = Join-Path $root 'dist\launcher.js'
