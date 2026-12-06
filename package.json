@@ -1,0 +1,18 @@
+{
+  "name": "claudeshell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude 桌面 app 的使用者端注入工具",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "start": "node build.mjs && node dist/launcher.js",
+    "discover": "node build.mjs && node dist/launcher.js --discover"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  }
+}
