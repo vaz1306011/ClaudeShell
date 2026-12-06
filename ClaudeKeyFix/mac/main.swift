@@ -8,56 +8,38 @@
 // 按鍵事件裡的字元(q)不變,輸入法照樣收到;Chromium 算不出 e.code,切換器條件不成立。
 // 不修改 Claude、不注入,其他 app 不受影響。
 //
-// 編譯:swiftc -O main.swift -o ClaudeKeyFix
-// 需要在「系統設定 → 隱私權與安全性 → 輔助使用」允許這個程式。
+// 視窗是系統設定風格的表單,兩個開關:「啟用」和「登入時自動啟動」。
+// 關掉視窗時工具開著就留在背景(不佔 Dock);再打開 app 會把視窗叫回來。
+// 用 build.sh 編成 ClaudeKeyFix.app。
 
 import AppKit
 import ApplicationServices
+import ServiceManagement
+import SwiftUI
 
 /// Claude 桌面 app 的 bundle ID 開頭(正式版是 com.anthropic.claudefordesktop)
 let claudeBundlePrefix = "com.anthropic.claude"
 let kVK_ANSI_Q: Int64 = 12
+/// 換上去的鍵碼:0xFF 沒有任何按鍵對應
+let replacementKeyCode: Int64 = 0xFF
+/// 登入時由 launchd 帶這個參數啟動,只在背景作用、不開視窗
+let autoStartArg = "--autostart"
+let loginAgentPlist = "local.claudekeyfix.login.plist"
+let showWindowNote = Notification.Name("local.claudekeyfix.show")
 
-/// 換上去的鍵碼。預設 0xFF(沒有任何按鍵對應)。
-/// 如果輸入法因此認不出 Ctrl+Q,可用 --keycode 改成別的值測試。
-var replacementKeyCode: Int64 = 0xFF
-/// 測試用:--bundle-id 改成攔指定 app
-var targetBundleID: String?
-
-var args = CommandLine.arguments.dropFirst().makeIterator()
-while let a = args.next() {
-    switch a {
-    case "--keycode":
-        if let v = args.next() {
-            let n = v.hasPrefix("0x") ? Int64(v.dropFirst(2), radix: 16) : Int64(v)
-            if let n { replacementKeyCode = n }
-        }
-    case "--bundle-id":
-        if let v = args.next() { targetBundleID = v }
-    default:
-        break
-    }
-}
+// MARK: - 攔鍵
 
 var frontIsClaude = false
+var tap: CFMachPort?
+var tapWanted = false
 
 func updateFront(_ app: NSRunningApplication?) {
-    guard let id = app?.bundleIdentifier else { frontIsClaude = false; return }
-    frontIsClaude = targetBundleID.map { id == $0 } ?? id.hasPrefix(claudeBundlePrefix)
+    frontIsClaude = app?.bundleIdentifier?.hasPrefix(claudeBundlePrefix) ?? false
 }
 
-updateFront(NSWorkspace.shared.frontmostApplication)
-NSWorkspace.shared.notificationCenter.addObserver(
-    forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-) { note in
-    updateFront(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
-}
-
-var tap: CFMachPort?
-
-let callback: CGEventTapCallBack = { _, type, event, _ in
+let tapCallback: CGEventTapCallBack = { _, type, event, _ in
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-        if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
+        if tapWanted, let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
         return Unmanaged.passUnretained(event)
     }
     guard frontIsClaude, type == .keyDown || type == .keyUp else {
@@ -73,33 +55,224 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     return Unmanaged.passUnretained(event)
 }
 
-/// 修改按鍵事件需要「輔助使用」權限;還沒允許就跳出系統提示並等待
-func waitForAccessibility() {
-    let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-    if AXIsProcessTrustedWithOptions(opts) { return }
-    FileHandle.standardError.write("等待「輔助使用」權限:系統設定 → 隱私權與安全性 → 輔助使用\n".data(using: .utf8)!)
-    while !AXIsProcessTrusted() { Thread.sleep(forTimeInterval: 2) }
+enum KeyFix {
+    /// 沒有「輔助使用」權限時建立不了攔截,回傳 false
+    static func start() -> Bool {
+        tapWanted = true
+        if let t = tap {
+            CGEvent.tapEnable(tap: t, enable: true)
+            return true
+        }
+        guard AXIsProcessTrusted() else { return false }
+        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+        guard let t = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: CGEventMask(mask),
+            callback: tapCallback,
+            userInfo: nil
+        ) else { return false }
+        tap = t
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(kCFAllocatorDefault, t, 0), .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
+        return true
+    }
+
+    static func stop() {
+        tapWanted = false
+        if let t = tap { CGEvent.tapEnable(tap: t, enable: false) }
+    }
 }
 
-waitForAccessibility()
+// MARK: - 狀態
 
-let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
-guard let t = CGEvent.tapCreate(
-    tap: .cgSessionEventTap,
-    place: .headInsertEventTap,
-    options: .defaultTap,
-    eventsOfInterest: CGEventMask(mask),
-    callback: callback,
-    userInfo: nil
-) else {
-    FileHandle.standardError.write("無法建立鍵盤事件攔截,請確認已允許「輔助使用」權限\n".data(using: .utf8)!)
-    exit(1)
+@MainActor
+final class Model: ObservableObject {
+    /// 使用者想不想開(開關顯示的值);實際有沒有在作用還要看權限
+    @Published private(set) var wantEnabled = true
+    @Published private(set) var trusted = AXIsProcessTrusted()
+    @Published private(set) var loginStatus = SMAppService.Status.notRegistered
+
+    private var poll: Timer?
+    private var login: SMAppService { SMAppService.agent(plistName: loginAgentPlist) }
+
+    var loginOn: Bool { loginStatus == .enabled || loginStatus == .requiresApproval }
+
+    func start(prompt: Bool) {
+        if prompt && !AXIsProcessTrusted() {
+            // 跳出系統的「輔助使用」權限提示
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+        }
+        refreshLogin()
+        apply()
+    }
+
+    func setEnabled(_ on: Bool) {
+        wantEnabled = on
+        apply()
+    }
+
+    private func apply() {
+        trusted = AXIsProcessTrusted()
+        var running = false
+        if wantEnabled { running = KeyFix.start() } else { KeyFix.stop() }
+        // 還沒拿到權限:每 2 秒檢查一次,允許後自動開始作用
+        if wantEnabled && !running {
+            if poll == nil {
+                poll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+                    Task { @MainActor in self.apply() }
+                }
+            }
+        } else {
+            poll?.invalidate()
+            poll = nil
+        }
+    }
+
+    func refreshLogin() {
+        loginStatus = login.status
+    }
+
+    func setLogin(_ on: Bool) {
+        do {
+            if on { try login.register() } else { try login.unregister() }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "無法變更登入時自動啟動"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+        refreshLogin()
+    }
 }
-tap = t
-let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, t, 0)
-CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
-CGEvent.tapEnable(tap: t, enable: true)
 
-// 背景 app,不顯示在 Dock
-NSApplication.shared.setActivationPolicy(.prohibited)
-NSApplication.shared.run()
+// MARK: - 視窗
+
+struct SettingsView: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: Binding(get: { model.wantEnabled }, set: { model.setEnabled($0) })) {
+                    Text("啟用")
+                    Text("Claude 在最前面時，Ctrl+Q 交給輸入法換候選字")
+                }
+                Toggle(isOn: Binding(get: { model.loginOn }, set: { model.setLogin($0) })) {
+                    Text("登入時自動啟動")
+                    Text(model.loginStatus == .requiresApproval
+                         ? "需要在「系統設定 → 一般 → 登入項目」允許"
+                         : "登入後在背景執行")
+                }
+            }
+            if model.wantEnabled && !model.trusted {
+                Section {
+                    HStack {
+                        Label("需要「輔助使用」權限才能作用", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("打開設定") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .toggleStyle(.switch)
+        .scrollDisabled(true)
+        .frame(width: 440, height: model.wantEnabled && !model.trusted ? 196 : 132)
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let model = Model()
+    var window: NSWindow?
+    let autoStarted = CommandLine.arguments.contains(autoStartArg)
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // 只留一份:已經在執行就請那一份把視窗叫出來
+        let me = ProcessInfo.processInfo.processIdentifier
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .filter { $0.processIdentifier != me }
+        if !others.isEmpty {
+            if !autoStarted {
+                DistributedNotificationCenter.default().postNotificationName(showWindowNote, object: nil, userInfo: nil, deliverImmediately: true)
+            }
+            NSApp.terminate(nil)
+            return
+        }
+        DistributedNotificationCenter.default().addObserver(forName: showWindowNote, object: nil, queue: .main) { _ in
+            Task { @MainActor in self.showWindow() }
+        }
+
+        updateFront(NSWorkspace.shared.frontmostApplication)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { note in
+            updateFront(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+        }
+
+        buildMenu()
+        model.start(prompt: !autoStarted)
+        if !autoStarted { showWindow() }
+    }
+
+    /// 在 Finder 或 Dock 再打開一次
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
+
+    func showWindow() {
+        if window == nil {
+            let host = NSHostingController(rootView: SettingsView(model: model))
+            host.sizingOptions = [.preferredContentSize]
+            let w = NSWindow(contentViewController: host)
+            w.title = "ClaudeKeyFix"
+            w.styleMask = [.titled, .closable, .miniaturizable]
+            w.isReleasedWhenClosed = false
+            w.delegate = self
+            w.center()
+            window = w
+        }
+        model.refreshLogin()
+        NSApp.setActivationPolicy(.regular)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        // 工具開著:留在背景繼續作用,不佔 Dock;關著:整個結束
+        if model.wantEnabled {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func buildMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "結束 ClaudeKeyFix", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+        let winItem = NSMenuItem()
+        let winMenu = NSMenu(title: "視窗")
+        winMenu.addItem(withTitle: "關閉", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        winMenu.addItem(withTitle: "縮到最小", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        winItem.submenu = winMenu
+        main.addItem(winItem)
+        NSApp.mainMenu = main
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
