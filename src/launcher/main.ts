@@ -78,6 +78,10 @@ async function launch(): Promise<Transport> {
   log('以 pipe 模式啟動');
   const child = spawn(ALIAS, ['--remote-debugging-pipe'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
   child.on('exit', (code) => log(`app 程序結束(代碼 ${code})`));
+  child.on('error', (e) => {
+    log(`無法啟動 app:${e.message}`);
+    process.exit(1);
+  });
   return pipeTransport(child.stdio[3] as Writable, child.stdio[4] as Readable);
 }
 
