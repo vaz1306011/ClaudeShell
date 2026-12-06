@@ -104,7 +104,7 @@ async function main() {
     log(`已連上 ${v.product}`);
   } catch (e) {
     log(`連不上 app 的除錯通道:${(e as Error).message}`);
-    if (!usePort) log('pipe 模式可能無法經過執行別名傳遞,請改用:npm start -- --port');
+    if (!usePort) log('pipe 模式可能無法經過執行別名傳遞,請在原本的指令後面加上 -- --port 再試一次');
     process.exit(1);
   }
   cdp.onClose(() => {
