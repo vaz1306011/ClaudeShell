@@ -14,4 +14,4 @@ $s.WorkingDirectory = $out
 $s.Save()
 Start-Process $exe
 Write-Host "已安裝並啟動。開機會自動執行:$lnk"
-Write-Host '要停用:系統匣圖示按右鍵 →「啟用」取消勾選,或「結束」。'
+Write-Host '在背景執行,不顯示系統匣圖示;要停止請執行 uninstall.ps1。'

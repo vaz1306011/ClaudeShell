@@ -28,6 +28,6 @@ powershell -ExecutionPolicy Bypass -File install.ps1     # 編譯、開機自動
 powershell -ExecutionPolicy Bypass -File uninstall.ps1   # 停止並移除
 ```
 
-系統匣圖示按右鍵可以暫時停用或結束。
+在背景執行,不顯示系統匣圖示。要停止就執行 `uninstall.ps1`,或在工作管理員結束 `ClaudeKeyFix`。
 
 `ClaudeKeyFix.exe --test-target 程式.exe` 是測試用:改成攔指定程式,而且連模擬按鍵也處理。

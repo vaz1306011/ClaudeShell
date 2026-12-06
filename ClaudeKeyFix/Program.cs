@@ -28,7 +28,6 @@ internal static class Program
     private static readonly LowLevelKeyboardProc Proc = HookCallback; // 保持參考,避免被 GC
     private static IntPtr _lastHwnd;
     private static bool _lastIsClaude;
-    private static bool _enabled = true;
     /// <summary>測試用:--test-target 名稱.exe 改成攔那個程式,且連模擬按鍵也處理</summary>
     private static string? _testTarget;
 
@@ -49,25 +48,14 @@ internal static class Program
             return;
         }
 
-        using var tray = new NotifyIcon
-        {
-            Icon = SystemIcons.Application,
-            Text = "ClaudeKeyFix:Claude 的 Ctrl+Q 交給輸入法",
-            Visible = true,
-            ContextMenuStrip = new ContextMenuStrip(),
-        };
-        var toggle = new ToolStripMenuItem("啟用") { Checked = true, CheckOnClick = true };
-        toggle.CheckedChanged += (_, _) => _enabled = toggle.Checked;
-        tray.ContextMenuStrip.Items.Add(toggle);
-        tray.ContextMenuStrip.Items.Add("結束", null, (_, _) => Application.Exit());
-
+        // 不顯示系統匣圖示;要停止請執行 uninstall.ps1
         Application.Run();
         UnhookWindowsHookEx(_hook);
     }
 
     private static unsafe IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && _enabled)
+        if (nCode >= 0)
         {
             var k = (KBDLLHOOKSTRUCT*)lParam;
             int msg = (int)wParam;
