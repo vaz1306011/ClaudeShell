@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,17 @@ import { setupInjection } from './inject.js';
 declare const __PAYLOAD__: string;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const ALIAS = join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'WindowsApps', 'claude-desktop.exe');
+const ALIAS_DIR = join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'WindowsApps');
+const ALIAS = join(ALIAS_DIR, 'claude-desktop.exe');
+
+/** 執行別名是特殊的重新導向點,existsSync / lstat 都看不到,只能從目錄清單確認 */
+function aliasExists(): boolean {
+  try {
+    return readdirSync(ALIAS_DIR).some((n) => n.toLowerCase() === 'claude-desktop.exe');
+  } catch {
+    return false;
+  }
+}
 const args = new Set(process.argv.slice(2));
 const usePort = args.has('--port');
 const discoverMode = args.has('--discover');
@@ -72,7 +82,7 @@ async function launch(): Promise<Transport> {
 }
 
 async function main() {
-  if (!existsSync(ALIAS)) {
+  if (!aliasExists()) {
     log(`找不到 Claude 的執行別名:${ALIAS}`);
     process.exit(1);
   }
