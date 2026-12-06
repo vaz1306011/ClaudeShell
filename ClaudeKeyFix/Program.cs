@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace ClaudeKeyFix;
 
@@ -40,16 +40,20 @@ internal static class Program
         using var mutex = new Mutex(true, @"Local\ClaudeKeyFix", out bool first);
         if (!first) return;
 
-        ApplicationConfiguration.Initialize();
         _hook = SetWindowsHookEx(WH_KEYBOARD_LL, Proc, GetModuleHandle(null), 0);
         if (_hook == IntPtr.Zero)
         {
-            MessageBox.Show("無法安裝鍵盤掛鉤。", "ClaudeKeyFix", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox(IntPtr.Zero, "無法安裝鍵盤掛鉤。", "ClaudeKeyFix", 0x10);
             return;
         }
 
         // 不顯示系統匣圖示;要停止請執行 uninstall.ps1
-        Application.Run();
+        // 低階鍵盤掛鉤需要訊息迴圈
+        while (GetMessage(out MSG m, IntPtr.Zero, 0, 0) > 0)
+        {
+            TranslateMessage(ref m);
+            DispatchMessage(ref m);
+        }
         UnhookWindowsHookEx(_hook);
     }
 
@@ -89,21 +93,41 @@ internal static class Program
         _lastHwnd = hwnd;
         _lastIsClaude = false;
         GetWindowThreadProcessId(hwnd, out uint pid);
-        try
-        {
-            using var p = Process.GetProcessById((int)pid);
-            string? path = p.MainModule?.FileName;
-            if (_testTarget != null)
-                _lastIsClaude = path != null && path.EndsWith("\\" + _testTarget, StringComparison.OrdinalIgnoreCase);
-            else _lastIsClaude = path != null
+        string? path = ProcessPath(pid);
+        if (_testTarget != null)
+            _lastIsClaude = path != null && path.EndsWith("\\" + _testTarget, StringComparison.OrdinalIgnoreCase);
+        else
+            _lastIsClaude = path != null
                 && path.Contains(@"\WindowsApps\Claude_", StringComparison.OrdinalIgnoreCase)
                 && path.EndsWith(@"\claude.exe", StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            // 拿不到路徑(權限或程序已結束)就當成不是
-        }
         return _lastIsClaude;
+    }
+
+    /// <summary>拿不到路徑(權限或程序已結束)就回傳 null</summary>
+    private static string? ProcessPath(uint pid)
+    {
+        IntPtr h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new StringBuilder(1024);
+            int len = sb.Capacity;
+            return QueryFullProcessImageName(h, 0, sb, ref len) ? sb.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(h);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam, lParam;
+        public uint time;
+        public int x, y;
     }
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -139,4 +163,11 @@ internal static class Program
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern uint SendInput(uint n, ref INPUT input, int size);
+    [DllImport("user32.dll")] private static extern int GetMessage(out MSG m, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] private static extern bool TranslateMessage(ref MSG m);
+    [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref MSG m);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int MessageBox(IntPtr hwnd, string text, string caption, uint type);
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder name, ref int size);
 }
