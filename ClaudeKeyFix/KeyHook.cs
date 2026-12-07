@@ -28,6 +28,8 @@ internal static unsafe class KeyHook
     private static IntPtr _hook;
     private static IntPtr _lastHwnd;
     private static bool _lastIsClaude;
+    /// <summary>上一次按下的 Q 有沒有被換掉,放開時要跟著換</summary>
+    private static bool _qReplaced;
 
     /// <summary>測試用:改成攔這個程式(例如 msedge.exe),且連模擬按鍵也處理</summary>
     public static string? TestTarget;
@@ -55,14 +57,19 @@ internal static unsafe class KeyHook
         {
             var k = (KBDLLHOOKSTRUCT*)lParam;
             int msg = (int)wParam;
-            if (k->vkCode == VK_Q
+            bool up = msg is WM_KEYUP or WM_SYSKEYUP;
+            bool candidate = k->vkCode == VK_Q
                 && k->dwExtraInfo != Marker
                 && ((k->flags & LLKHF_INJECTED) == 0 || TestTarget != null)
-                && (msg is WM_KEYDOWN or WM_KEYUP or WM_SYSKEYDOWN or WM_SYSKEYUP)
+                && (msg is WM_KEYDOWN or WM_KEYUP or WM_SYSKEYDOWN or WM_SYSKEYUP);
+            bool isCtrlQ = candidate
                 && IsDown(VK_CONTROL) && !IsDown(VK_MENU) && !IsDown(VK_LWIN) && !IsDown(VK_RWIN)
-                && ForegroundIsClaude())
+                && ForegroundIsClaude();
+            // 先放開 Ctrl 再放開 Q 時,放開的 Q 也要換,才會跟按下時成對
+            bool replace = up ? candidate && (isCtrlQ || _qReplaced) : isCtrlQ;
+            if (candidate) _qReplaced = !up && isCtrlQ;
+            if (replace)
             {
-                bool up = msg is WM_KEYUP or WM_SYSKEYUP;
                 var input = new INPUT
                 {
                     type = 1,
