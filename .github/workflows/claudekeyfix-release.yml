@@ -1,4 +1,4 @@
-# 打包 ClaudeKeyFix:推送 v* 標籤時編好 Windows exe 和 Mac app,放到同名的 GitHub Release。
+# 打包 ClaudeKeyFix:推送 v* 標籤時編好 Windows exe 和 Mac app(DMG),放到同名的 GitHub Release。
 # 手動執行(Actions → Run workflow)只編譯,成品在該次執行的 Artifacts。
 name: ClaudeKeyFix release
 
@@ -33,12 +33,16 @@ jobs:
       - uses: actions/checkout@v7
       - name: 編譯 .app
         run: ClaudeKeyFix/mac/build.sh
-      - name: 壓縮
-        run: ditto -c -k --keepParent ClaudeKeyFix/mac/build/ClaudeKeyFix.app ClaudeKeyFix-mac.zip
+      - name: 做成 DMG(打開後把 app 拖進「應用程式」)
+        run: |
+          mkdir dmg
+          cp -R ClaudeKeyFix/mac/build/ClaudeKeyFix.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname ClaudeKeyFix -srcfolder dmg -fs HFS+ -format UDZO -ov ClaudeKeyFix-mac.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: mac
-          path: ClaudeKeyFix-mac.zip
+          path: ClaudeKeyFix-mac.dmg
           if-no-files-found: error
 
   release:
@@ -55,9 +59,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum ClaudeKeyFix.exe ClaudeKeyFix-mac.zip
+          sha256sum ClaudeKeyFix.exe ClaudeKeyFix-mac.dmg
           # Release 已存在(例如先寫好說明)就只更新檔案,否則建立新的
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --title "ClaudeKeyFix $TAG" --notes "ClaudeKeyFix $TAG"
           fi
-          gh release upload "$TAG" ClaudeKeyFix.exe ClaudeKeyFix-mac.zip --clobber
+          gh release upload "$TAG" ClaudeKeyFix.exe ClaudeKeyFix-mac.dmg --clobber
