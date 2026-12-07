@@ -46,6 +46,8 @@ dotnet publish -c Release -o publish
 
 編好的 `mac/build/ClaudeKeyFix.app` 拖進「應用程式」資料夾後打開。視窗是系統設定風格的表單。第一次會要求「輔助使用」權限,到 **系統設定 → 隱私權與安全性 → 輔助使用** 允許 `ClaudeKeyFix` 後就會開始作用(不用重開)。重新編譯後簽章會變,要再允許一次。
 
+按 Cmd+Q 跟關掉視窗一樣,工具開著就留在背景。要完全結束,把「啟用」關掉再關視窗,或在視窗開著時從 Dock 圖示選「結束」。
+
 「登入時自動啟動」用 SMAppService 註冊,系統可能會要求在 **系統設定 → 一般 → 登入項目** 允許。舊版 `install.sh` 裝的背景程式,`build.sh` 會順便移除。
 
 Mac 版的做法是在 Claude 裡幫 Ctrl+Q 補上 Option(鍵碼不動)。自然輸入法把 Ctrl+Option+Q 當成 Ctrl+Q 換候選字,Claude 的切換器只認沒按 Option 的 Ctrl+Q,所以不會打開。Mac 的輸入法只認實體鍵碼,改鍵碼(像 Windows 版拿掉掃描碼那樣)輸入法就收不到,所以不能用 Windows 的做法。
