@@ -14,14 +14,14 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "11.0.x"
       - name: 編譯(Native AOT)
         working-directory: ClaudeKeyFix
         run: dotnet publish -c Release -o publish
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: ClaudeKeyFix/publish/ClaudeKeyFix.exe
@@ -30,12 +30,12 @@ jobs:
   mac:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: 編譯 .app
         run: ClaudeKeyFix/mac/build.sh
       - name: 壓縮
         run: ditto -c -k --keepParent ClaudeKeyFix/mac/build/ClaudeKeyFix.app ClaudeKeyFix-mac.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mac
           path: ClaudeKeyFix-mac.zip
@@ -46,7 +46,7 @@ jobs:
     needs: [windows, mac]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
       - name: 上傳到 Release
