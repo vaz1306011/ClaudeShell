@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-command -v swiftc >/dev/null || { echo "需要 Xcode 命令列工具:xcode-select --install"; exit 1; }
+xcrun -f swiftc >/dev/null 2>&1 || { echo "需要 Xcode 命令列工具:xcode-select --install"; exit 1; }
 
 ID="local.claudekeyfix"
 APP="build/ClaudeKeyFix.app"
@@ -21,11 +21,11 @@ done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
-# Apple 晶片和 Intel 都能跑
+# Apple 晶片和 Intel 都能跑。用 xcrun 指定 Xcode 的編譯器,避免 PATH 上其他版本的 swiftc(例如 swiftly)和 SDK 不相容
 for arch in arm64 x86_64; do
-  swiftc -O -target "$arch-apple-macos13" main.swift -o "build/ClaudeKeyFix-$arch"
+  xcrun swiftc -O -target "$arch-apple-macos13" main.swift -o "build/ClaudeKeyFix-$arch"
 done
-lipo -create build/ClaudeKeyFix-arm64 build/ClaudeKeyFix-x86_64 -output "$APP/Contents/MacOS/ClaudeKeyFix"
+xcrun lipo -create build/ClaudeKeyFix-arm64 build/ClaudeKeyFix-x86_64 -output "$APP/Contents/MacOS/ClaudeKeyFix"
 rm build/ClaudeKeyFix-arm64 build/ClaudeKeyFix-x86_64
 
 cat > "$APP/Contents/Info.plist" <<PL
