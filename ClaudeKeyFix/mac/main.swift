@@ -4,9 +4,9 @@
 // e.key 不是字母就改看 e.code === "KeyQ"。輸入法組字中按 Ctrl+Q,
 // Claude 會跟輸入法一起反應,打開切換器搶走焦點。
 //
-// 這裡只在 Claude 是最前面的 app 時,把 Ctrl+Q 的實體鍵碼換成一個沒有對應按鍵的值。
-// 換鍵碼時系統會重算字元,所以要把原本的字元(q)放回去;輸入法(例如自然輸入法)只看字元,
-// 照樣收到 Ctrl+Q;Chromium 算不出 e.code,組字中 e.key 是 Process,切換器條件不成立。
+// 這裡只在 Claude 是最前面的 app 時,幫 Ctrl+Q 補上 Option(鍵碼不動)。
+// 自然輸入法把 Ctrl+Option+Q 當成 Ctrl+Q 換候選字;Claude 的切換器只認沒按 Option 的 Ctrl+Q,
+// 所以不會打開。Mac 的輸入法只認實體鍵碼,不能像 Windows 版那樣拿掉按鍵資訊。
 // 不修改 Claude、不注入,其他 app 不受影響。
 //
 // 視窗是系統設定風格的表單,兩個開關:「啟用」和「登入時自動啟動」。
@@ -21,8 +21,6 @@ import SwiftUI
 /// Claude 桌面 app 的 bundle ID 開頭(正式版是 com.anthropic.claudefordesktop)
 let claudeBundlePrefix = "com.anthropic.claude"
 let kVK_ANSI_Q: Int64 = 12
-/// 換上去的鍵碼:0xFF 沒有任何按鍵對應
-let replacementKeyCode: Int64 = 0xFF
 /// 登入時由 launchd 帶這個參數啟動,只在背景作用、不開視窗
 let autoStartArg = "--autostart"
 let loginAgentPlist = "local.claudekeyfix.login.plist"
@@ -33,7 +31,7 @@ let showWindowNote = Notification.Name("local.claudekeyfix.show")
 var frontIsClaude = false
 var tap: CFMachPort?
 var tapWanted = false
-/// 上一次按下的 Q 有沒有被換掉,放開時要跟著換
+/// 上一次按下的 Q 有沒有補上 Option,放開時要跟著補
 var qRewritten = false
 
 func updateFront(_ app: NSRunningApplication?) {
@@ -60,18 +58,12 @@ let tapCallback: CGEventTapCallBack = { _, type, event, _ in
         rewrite = isCtrlQ
         qRewritten = isCtrlQ
     } else {
-        // 先放開 Ctrl 再放開 Q 時,放開的 Q 也要換,才會跟按下時成對
+        // 先放開 Ctrl 再放開 Q 時,放開的 Q 也要補,才會跟按下時成對
         rewrite = isCtrlQ || qRewritten
         qRewritten = false
     }
     if rewrite {
-        // 換鍵碼後系統會用新鍵碼重算字元(變成空的),輸入法就收不到。
-        // 先記下事件裡原本的字元(q),換完再放回去;自然輸入法只看字元判斷按鍵。
-        var chars = [UniChar](repeating: 0, count: 4)
-        var len = 0
-        event.keyboardGetUnicodeString(maxStringLength: chars.count, actualStringLength: &len, unicodeString: &chars)
-        event.setIntegerValueField(.keyboardEventKeycode, value: replacementKeyCode)
-        event.keyboardSetUnicodeString(stringLength: len, unicodeString: &chars)
+        event.flags = flags.union(.maskAlternate)
     }
     return Unmanaged.passUnretained(event)
 }
