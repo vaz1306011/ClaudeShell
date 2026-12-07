@@ -1,0 +1,63 @@
+# 打包 ClaudeKeyFix:推送 v* 標籤時編好 Windows exe 和 Mac app,放到同名的 GitHub Release。
+# 手動執行(Actions → Run workflow)只編譯,成品在該次執行的 Artifacts。
+name: ClaudeKeyFix release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      - name: 編譯(Native AOT)
+        working-directory: ClaudeKeyFix
+        run: dotnet publish -c Release -o publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: ClaudeKeyFix/publish/ClaudeKeyFix.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 編譯 .app
+        run: ClaudeKeyFix/mac/build.sh
+      - name: 壓縮
+        run: ditto -c -k --keepParent ClaudeKeyFix/mac/build/ClaudeKeyFix.app ClaudeKeyFix-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: ClaudeKeyFix-mac.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: 上傳到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum ClaudeKeyFix.exe ClaudeKeyFix-mac.zip
+          # Release 已存在(例如先寫好說明)就只更新檔案,否則建立新的
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "ClaudeKeyFix $TAG" --notes "ClaudeKeyFix $TAG"
+          fi
+          gh release upload "$TAG" ClaudeKeyFix.exe ClaudeKeyFix-mac.zip --clobber
