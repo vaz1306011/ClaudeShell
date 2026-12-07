@@ -10,7 +10,7 @@
 // 不修改 Claude、不注入,其他 app 不受影響。
 //
 // 視窗是系統設定風格的表單,兩個開關:「啟用」和「登入時自動啟動」。
-// 關掉視窗時工具開著就留在背景(不佔 Dock);再打開 app 會把視窗叫回來。
+// 關掉視窗或按 Cmd+Q 時工具開著就留在背景(不佔 Dock);再打開 app 會把視窗叫回來。
 // 用 build.sh 編成 ClaudeKeyFix.app。
 
 import AppKit
@@ -281,11 +281,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Cmd+Q 跟關掉視窗一樣,工具開著就留在背景。
+    /// Dock 的「結束」和登出、關機走 terminate,照常結束
+    @objc func quitFromMenu(_ sender: Any?) {
+        window?.close()
+    }
+
     private func buildMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "結束 ClaudeKeyFix", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = appMenu.addItem(withTitle: "結束 ClaudeKeyFix", action: #selector(quitFromMenu(_:)), keyEquivalent: "q")
+        quit.target = self
         appItem.submenu = appMenu
         main.addItem(appItem)
         let winItem = NSMenuItem()
