@@ -121,13 +121,26 @@ final class Model: ObservableObject {
     var loginOn: Bool { loginStatus == .enabled || loginStatus == .requiresApproval }
 
     func start(prompt: Bool) {
-        if prompt && !AXIsProcessTrusted() {
-            // 跳出系統的「輔助使用」權限提示
-            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(opts)
-        }
+        if prompt { requestAccess() }
         refreshLogin()
         apply()
+    }
+
+    /// 沒有權限時,先清掉舊簽章留下的失效項目(重新編譯後簽章會變,舊項目開著也沒用),
+    /// 再請系統把自己加進「輔助使用」清單並跳出提示,使用者只要打開開關
+    func requestAccess() {
+        guard !AXIsProcessTrusted() else { return }
+        if let id = Bundle.main.bundleIdentifier {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            p.arguments = ["reset", "Accessibility", id]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+        }
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
     }
 
     func setEnabled(_ on: Bool) {
@@ -195,6 +208,7 @@ struct SettingsView: View {
                             .foregroundStyle(.orange)
                         Spacer()
                         Button("打開設定") {
+                            model.requestAccess()
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
                         }
                     }
