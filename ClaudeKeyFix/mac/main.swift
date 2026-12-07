@@ -5,7 +5,8 @@
 // Claude 會跟輸入法一起反應,打開切換器搶走焦點。
 //
 // 這裡只在 Claude 是最前面的 app 時,把 Ctrl+Q 的實體鍵碼換成一個沒有對應按鍵的值。
-// 按鍵事件裡的字元(q)不變,輸入法照樣收到;Chromium 算不出 e.code,切換器條件不成立。
+// 換鍵碼時系統會重算字元,所以要把原本的字元(q)放回去;輸入法(例如自然輸入法)只看字元,
+// 照樣收到 Ctrl+Q;Chromium 算不出 e.code,組字中 e.key 是 Process,切換器條件不成立。
 // 不修改 Claude、不注入,其他 app 不受影響。
 //
 // 視窗是系統設定風格的表單,兩個開關:「啟用」和「登入時自動啟動」。
@@ -50,7 +51,13 @@ let tapCallback: CGEventTapCallBack = { _, type, event, _ in
        flags.contains(.maskControl),
        !flags.contains(.maskCommand),
        !flags.contains(.maskAlternate) {
+        // 換鍵碼後系統會用新鍵碼重算字元(變成空的),輸入法就收不到。
+        // 先記下原本的字元(Ctrl+Q 是 0x11),換完再放回去;自然輸入法只看字元判斷按鍵。
+        var chars = [UniChar](repeating: 0, count: 4)
+        var len = 0
+        event.keyboardGetUnicodeString(maxStringLength: chars.count, actualStringLength: &len, unicodeString: &chars)
         event.setIntegerValueField(.keyboardEventKeycode, value: replacementKeyCode)
+        event.keyboardSetUnicodeString(stringLength: len, unicodeString: &chars)
     }
     return Unmanaged.passUnretained(event)
 }
