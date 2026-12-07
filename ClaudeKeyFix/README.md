@@ -48,9 +48,11 @@ dotnet publish -c Release -o publish
 
 「登入時自動啟動」用 SMAppService 註冊,系統可能會要求在 **系統設定 → 一般 → 登入項目** 允許。舊版 `install.sh` 裝的背景程式,`build.sh` 會順便移除。
 
-Mac 版的做法是把 Ctrl+Q 的實體鍵碼換成沒有對應按鍵的值(`0xFF`)。換鍵碼時系統會用新鍵碼重算字元(變成空的),所以要把原本的字元 `q` 放回去,輸入法(自然輸入法只看字元)才收得到。沒在組字時 `e.key` 是 `q`,Claude 的切換器還是會打開,和 Windows 一樣。
+Mac 版的做法是在 Claude 裡幫 Ctrl+Q 補上 Option(鍵碼不動)。自然輸入法把 Ctrl+Option+Q 當成 Ctrl+Q 換候選字,Claude 的切換器只認沒按 Option 的 Ctrl+Q,所以不會打開。Mac 的輸入法只認實體鍵碼,改鍵碼(像 Windows 版拿掉掃描碼那樣)輸入法就收不到,所以不能用 Windows 的做法。
 
-**尚未在 Mac 上實測。**
+已知限制:工具開著時,Claude 裡按 Ctrl+Q 一律不會打開最近項目切換器(外部程式看不到輸入法是否正在組字),需要時把開關關掉。
+
+已在 macOS 搭配自然輸入法實測。
 
 ## 測試用參數
 
