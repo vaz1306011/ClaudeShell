@@ -33,6 +33,8 @@ let showWindowNote = Notification.Name("local.claudekeyfix.show")
 var frontIsClaude = false
 var tap: CFMachPort?
 var tapWanted = false
+/// 上一次按下的 Q 有沒有被換掉,放開時要跟著換
+var qRewritten = false
 
 func updateFront(_ app: NSRunningApplication?) {
     frontIsClaude = app?.bundleIdentifier?.hasPrefix(claudeBundlePrefix) ?? false
@@ -46,13 +48,25 @@ let tapCallback: CGEventTapCallBack = { _, type, event, _ in
     guard frontIsClaude, type == .keyDown || type == .keyUp else {
         return Unmanaged.passUnretained(event)
     }
+    guard event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_Q else {
+        return Unmanaged.passUnretained(event)
+    }
     let flags = event.flags
-    if event.getIntegerValueField(.keyboardEventKeycode) == kVK_ANSI_Q,
-       flags.contains(.maskControl),
-       !flags.contains(.maskCommand),
-       !flags.contains(.maskAlternate) {
+    let isCtrlQ = flags.contains(.maskControl)
+        && !flags.contains(.maskCommand)
+        && !flags.contains(.maskAlternate)
+    let rewrite: Bool
+    if type == .keyDown {
+        rewrite = isCtrlQ
+        qRewritten = isCtrlQ
+    } else {
+        // 先放開 Ctrl 再放開 Q 時,放開的 Q 也要換,才會跟按下時成對
+        rewrite = isCtrlQ || qRewritten
+        qRewritten = false
+    }
+    if rewrite {
         // 換鍵碼後系統會用新鍵碼重算字元(變成空的),輸入法就收不到。
-        // 先記下原本的字元(Ctrl+Q 是 0x11),換完再放回去;自然輸入法只看字元判斷按鍵。
+        // 先記下事件裡原本的字元(q),換完再放回去;自然輸入法只看字元判斷按鍵。
         var chars = [UniChar](repeating: 0, count: 4)
         var len = 0
         event.keyboardGetUnicodeString(maxStringLength: chars.count, actualStringLength: &len, unicodeString: &chars)
